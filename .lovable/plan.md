@@ -19,7 +19,9 @@ Confirmed from the current source:
 This is an initial architecture audit, not a claim that every source file or formula has been validated. Finish the detailed audit and baseline checks before altering formula behavior.
 
 ## Access decision
-The system dashboard audience is awaiting your answer: public read-only, owner-only, or selected administrators. Hold access-dependent implementation until this is settled. Private access requires explicit sign-in and server-enforced authorization; public inspection must contain only non-sensitive definitions and aggregate diagnostics.
+The System dashboard is restricted to the owner's explicitly authorized administrator account. Keep the rest of the application accessible as it is today; do not change whole-site publishing visibility. Use sign-in and server-enforced authorization for dashboard data and controls. Never grant administrator access automatically to the first person who signs up. Owner account identification must be confirmed before granting access.
+
+The user-profile choice is awaiting your answer. With no extra profile data, use the sign-in account and a separate administrator permission record. With profiles, store names, avatars, and preferences in an owner-protected profile; keep administrator permissions separate. Hold authentication implementation until this choice is answered.
 
 ## Phase 1 — Complete the audit and establish baselines
 1. Map every application-level AI import and invocation, mathematical module, market-data consumer, and terminal action.
@@ -72,7 +74,7 @@ Acceptance: mocked provider failures, concurrent deduplication, expiration, stal
 1. Add a dedicated System view matching the existing terminal design; preserve all existing navigation and sections.
 2. Show registered/active/disabled counts, formula definitions and versions, test status, modules, data-source outcomes, last successful retrieval, cache diagnostics, execution time, and missing-data warnings.
 3. Separate numerical test status from empirical model validation. Never fabricate performance metrics or historical execution records.
-4. Apply the chosen access policy. If private access is selected, enable Lovable Cloud and implement sign-in plus server-enforced administrator checks before exposing private diagnostics or controls.
+4. Enable Lovable Cloud for the owner-only dashboard, then implement sign-in and server-enforced administrator checks before exposing private diagnostics or controls. Provision only the confirmed owner; deny other signed-in accounts. Include sign-out and account recovery. Apply the confirmed profile choice and keep administrator permissions separate from editable profiles.
 5. Runtime formula changes are administrative only; public viewers cannot change settings. Durable administrator configuration, if required, belongs in Lovable Cloud, not browser storage.
 Acceptance: dashboard workflow tests and chosen access-policy tests pass; no secrets or private portfolio contents are returned.
 
