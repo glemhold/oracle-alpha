@@ -1,56 +1,92 @@
-## Goal
+# Oracle Alpha independent quantitative engine
 
-Make the OMEGA THETA console behave like a real AI chatbot that answers **any** question the user asks (not just ticker/macro intents), while keeping all existing formulas, Oracle100 math, and data tools intact and avoiding any "Payment Required / credits" failure the user ever sees.
+## Objective
+Transform the existing application incrementally into a deterministic quantitative intelligence platform. Supported terminal requests must require no external generative AI, while preserving the current interface and financial features. Computational independence does not guarantee live-data availability or unlimited hosting capacity.
 
-## Problem with the current state
+## Initial repository audit
+Confirmed from the current source:
+- The app uses React, TypeScript, TanStack Start, and a Worker deployment. There is no connected backend or account system listed in the project setup.
+- `src/routes/api/chat.ts` mixes intent recognition, deterministic analysis, website actions, model prompts, and a multi-model drafting/adjudication pipeline. General requests can still reach `generateText` through `src/lib/ai-gateway.ts`.
+- Reusable calculations already exist in Oracle100, UVETA, Meta-State, indicators, behavioral analysis, and pure arithmetic/lognormal helpers.
+- Oracle100 implements H1–H25, I26–I50, E51–E75, and S76–S100 inline. Its memory arrays initialize to zero per call; optional inputs include assumed defaults. There is no separate formula registry in the inspected module.
+- The E75 aggregation uses 24 input terms with weights of 1/25. Formula review must determine the intended normalization before changing it. S85 and S100 are price-valued rather than bounded scores.
+- Meta-State still exports a dispersion helper named `bayesianConfidence`, although its calculation is not Bayesian updating. UVETA accepts prior state but the terminal currently runs a single synthesis step without supplying durable prior state.
+- Market data already prioritizes Nasdaq for eligible US stocks/funds with CNBC, Yahoo, and StockAnalysis fallbacks; history uses Yahoo with a daily-bar fallback. The cache is bounded and process-local, but expiry deletes entries before a later historical stale-cache fallback can reuse them. The Quote type does not carry an exchange observation timestamp or delay flag.
+- Separate market routes and dashboard sections exist for Pulse, Movers, News, Global, Alerts, Watch, Private Equity, ticker details, and simulations. Existing terminal website actions use `ui_action` / `ui_actions` and `anomaly:ui-action` events.
+- Watchlists and chat threads currently use browser storage. Preserve these existing features; this transformation does not automatically migrate user portfolios.
+- Eight regression tests exist under `tests/analysis-math.test.ts`. An individual formula audit, complete system validation, and baseline workflow tests remain to be performed.
 
-`src/routes/api/chat.ts` is a deterministic router. If the user asks something off-script (e.g. "explain reflexivity", "what should I do with my portfolio", "summarize today"), `detectIntent` falls through to `synthHelp()` and prints the help menu. The LLM enhancement layer I added only re-phrases the deterministic packet — it never *generates* an answer when there is no packet. That's why it stops feeling like an AI.
+This is an initial architecture audit, not a claim that every source file or formula has been validated. Finish the detailed audit and baseline checks before altering formula behavior.
 
-Also, on a 402/429 from the gateway the user currently gets the raw help menu instead of a real answer.
+## Access decision
+The system dashboard audience is awaiting your answer: public read-only, owner-only, or selected administrators. Hold access-dependent implementation until this is settled. Private access requires explicit sign-in and server-enforced authorization; public inspection must contain only non-sensitive definitions and aggregate diagnostics.
 
-## Fix (high level)
+## Phase 1 — Complete the audit and establish baselines
+1. Map every application-level AI import and invocation, mathematical module, market-data consumer, and terminal action.
+2. Run existing regression tests and record baseline terminal and dashboard workflows.
+3. Inventory all 100 formulas, their dependencies, defaults, output units, ranges, and suspected defects. Preserve behavior until a mathematical correction has a documented reason and failing test.
+4. Maintain a concise phase checklist and write the audit findings as project documentation.
+Acceptance: architecture inventory and baseline results recorded; failures explicitly identified, not called passing.
 
-Switch the chat endpoint to an **AI-first** architecture with a **deterministic safety net**:
+## Phase 2 — Independent computation core
+1. Add `src/lib/oracle-engine/` with typed query parsing/routing, validation, computation orchestration, and deterministic explanation boundaries; reuse existing modules instead of duplicating them.
+2. Support ANALYZE, DEEP ANALYSIS, COMPARE, RISK, VOLATILITY, MARKET REGIME/PULSE, FEAR GREED, MONTE CARLO, TOP FINDS, NEXT BIG, GLOBAL MARKET, formula/indicator explanations, arithmetic, and existing website actions.
+3. Resolve aliases and explicit symbols conservatively. Unknown conversation must produce a clear supported-command response, not a bogus ticker or unrelated market answer.
+4. Return structured evidence, assumptions, missing-data warnings, and compatible terminal action objects.
+Acceptance: parser and orchestration tests demonstrate supported commands and safe unsupported/invalid-input handling.
 
-1. **Primary path — real LLM chat.** Every user message goes to Gemini (via the Lovable AI Gateway) with:
-   - The OMEGA THETA system prompt (cognitive-system persona, no certainty claims).
-   - Live tool outputs injected as context whenever the message mentions a ticker, macro topic, news, private equity, etc. — pulled from the existing functions (`computeOracle100`, `tickerBehavioral`, `getPulseCached`, `getTopFindsCached`, `getNextBigCached`, `getNewsCached`, `getPrivateEquityCached`, `getQuotes`, `getHistory`, `indicators.*`).
-   - The same UI-action grammar (`ui_add_to_bag`, `ui_simulate`, `ui_switch_tab`, …) so the model can drive the website.
-   - **No formula changes.** Oracle100, indicators, behavioral scoring, scenarios, private-equity scoring all stay byte-identical.
+## Phase 3 — Formula registry and Oracle100 audit
+1. Separate pure Oracle100 computation from data retrieval while retaining the existing public wrapper and response compatibility.
+2. Register every formula individually with ID, definition, units, inputs, dependencies, range, missing-data policy, classification, version, enabled status, and test status.
+3. Document all 100 formulas individually. Test each against independent expected calculations, boundary cases, missing inputs, and extreme values.
+4. Correct proven normalization, numerical, dependency, or missing-data defects. Flag correlated or repeated signals; do not claim scientific validation from software tests.
+5. Propagate disabled dependencies explicitly; do not silently substitute zero for unavailable evidence.
+Acceptance: all 100 registry entries have documentation and individual tests; enabled/disabled behavior and output compatibility pass.
 
-2. **Unlimited-prompt guarantee — deterministic fallback.** If the gateway returns 402 (credits), 429 (rate limit), 5xx, or times out:
-   - Quietly fall back to the existing deterministic synthesizer for the matched intent.
-   - If no intent matches (free-form question), fall back to a generic "engine offline, here's what the data shows right now" packet built from `marketFearGreed` + snapshot, so the user *always* gets a real reply — never a credit error, never a raw help dump.
+## Phase 4 — Statistics, probabilities, and synthesis
+1. Reuse existing indicators and add tested descriptive statistics, covariance, aligned correlation, rolling windows, regression, and sensitivity methods where needed.
+2. Add explicit probability utilities, Bayesian updating with stated priors/likelihoods, confidence intervals, seeded Monte Carlo, and bootstrap resampling. Expose only methods with defined inputs and passing tests.
+3. Align simulation drift conventions and horizon units across terminal and simulation drawer; distinguish observed history from the current spot anchor.
+4. Integrate Oracle100, behavioral analysis, Meta-State, and UVETA through one evidence packet. Correct misleading confidence labels and exclude missing observations from synthesized evidence.
+5. Keep UVETA reproducible and request-scoped initially; label this honestly. Do not invent prior prediction errors or claim adaptive learning from reset state.
+6. Define reproducible historical model evaluation/calibration using time-ordered holdout data with no look-ahead. Display unavailable performance metrics until actually evaluated.
+Acceptance: known-value statistical tests, probability normalization, seeded reproducibility, and historical-evaluation tests pass.
 
-3. **UI actions still work in both modes.** Whether the answer comes from the LLM or the fallback, the response shape stays `{ text, ui_action }` so `OracleConsole` → `index.tsx` keeps routing tab switches, bag adds, simulations, etc.
+## Phase 5 — Replace required model execution
+1. Make `/api/chat` a thin adapter to the independent engine; remove the ensemble and adjudication from execution.
+2. Remove unused AI prompts/imports and unused model packages after checking every consumer. No silent model fallback. Optional AI experimentation is not needed for this release.
+3. Preserve terminal actions including bulk watchlist changes, ticker opening, simulations, tab navigation, and existing tracking controls.
+4. Update terminal wording to accurately describe supported deterministic intelligence, without redesigning it or claiming universal language understanding.
+Acceptance: full terminal tests pass with gateway calls blocked and no AI key; no generative-model request is made.
 
-4. **Console UX cleanup.** Restore the "AI" framing in `OracleConsole.tsx` header copy ("ADAPTIVE COGNITIVE SYSTEM") and make the error pill never show credit/payment language — only a soft "retrying with local engine…" if both paths fail.
+## Phase 6 — Data reliability
+1. Centralize quote/history ingestion behind typed provider adapters while keeping existing caller APIs compatible.
+2. Add bounded request deduplication, configurable TTLs, source and observation/retrieval timestamps, delay flags, validated data, and stale warnings.
+3. Add timeouts and bounded retry/backoff for temporary provider failures/rate limits; avoid multiplying requests across modules.
+4. Retain bounded last-good historical observations separately from fresh expiry. Stale history may support clearly labeled analysis; never present stale values as live quotes.
+5. Prevent price fields from different providers being silently combined under one attribution. Use the same session-aware price selection across chat, cards, alerts, and scenarios.
+6. Check provider documentation/terms before asserting real-time availability or expanding access. No new paid data service without approval.
+Acceptance: mocked provider failures, concurrent deduplication, expiration, stale-history fallback, session handling, and invalid-data tests pass.
 
-## What does *not* change
+## Phase 7 — System transparency dashboard
+1. Add a dedicated System view matching the existing terminal design; preserve all existing navigation and sections.
+2. Show registered/active/disabled counts, formula definitions and versions, test status, modules, data-source outcomes, last successful retrieval, cache diagnostics, execution time, and missing-data warnings.
+3. Separate numerical test status from empirical model validation. Never fabricate performance metrics or historical execution records.
+4. Apply the chosen access policy. If private access is selected, enable Lovable Cloud and implement sign-in plus server-enforced administrator checks before exposing private diagnostics or controls.
+5. Runtime formula changes are administrative only; public viewers cannot change settings. Durable administrator configuration, if required, belongs in Lovable Cloud, not browser storage.
+Acceptance: dashboard workflow tests and chosen access-policy tests pass; no secrets or private portfolio contents are returned.
 
-- `src/lib/oracle100.ts` — every H/I/E/S formula kept exactly.
-- `src/lib/behavioral.ts`, `src/lib/indicators.ts`, `src/lib/private-equity.ts`, `src/lib/universes.ts`, `src/lib/watchlist.ts` — untouched.
-- All `/api/*` data routes (`pulse`, `news`, `top-finds`, `next-big`, `private-equity`, `simulate`, `ticker`, `snapshot`, `search`, `region`, `alerts`) — untouched.
-- All UI tabs (PULSE, MOVERS, NEWS, GLOBAL, ALERTS, WATCH, PRIVATE), the Bag, the simulation drawer, ticker detail, watch alerts — untouched.
+## Phase 8 — Acceptance checks
+1. Run all retained/new regression tests and resolve the latest platform typecheck errors.
+2. Exercise terminal analysis, arithmetic, comparison, definitions, unsupported input, watchlist actions, and simulations in the running app with AI requests blocked.
+3. Verify existing Pulse, Movers, News, Global, Alerts, Watch, and Private Equity remain usable; verify graceful missing-data behavior.
+4. Review the transparency dashboard and formula statuses against actual test results.
+5. Update documentation/checklist and commit verified changes. Mark no unimplemented or failing phase complete.
 
-## Files to edit
-
-- `src/routes/api/chat.ts` — replace deterministic-first routing with **LLM-first + tool-context injection + deterministic fallback**. Keep every existing `synth*` helper as the fallback layer.
-- `src/components/OracleConsole.tsx` — small copy + error-state tweak (header tagline, friendly retry pill).
-
-## Files to add
-
-None.
-
-## Technical details
-
-- Use `@ai-sdk/openai-compatible` + `ai`'s `generateText` (already wired via `src/lib/ai-gateway.ts`) and the gateway helper pattern; default model `google/gemini-2.5-flash-lite` (cheapest tier, maximizes effective prompt count on the workspace's credit pool).
-- Tool-context budget: cap injected packet at ~6 KB so we don't blow up token cost.
-- Intent detection is reused only to decide **which tools to pre-call** for context — not to gate the response. Free-form questions get a lightweight macro+fear/greed context.
-- UI actions: the model returns a final JSON block `{"ui_action": {...}}` parsed out of the assistant message; if missing, `ui_action` is `null`.
-- Fallback path is identical to today's behavior, so the worst case is "current quality" — never worse.
-- No new env vars; uses existing `LOVABLE_API_KEY`.
-
-## Risk / honesty note
-
-"Unlimited prompts" via app code is impossible — the gateway enforces credits server-side. What this plan guarantees is that the **user never sees** a credit/payment error: on gateway refusal the deterministic engine answers instead, using the same formulas, so the chat keeps working forever.
+## Technical constraints and scope
+- Keep pure browser-safe mathematics separate from provider/network orchestration; tests remain under `tests/` outside the application TypeScript graph.
+- Preserve current routes and terminal response fields during the transition.
+- Do not introduce timers, scheduled ingestion, or background jobs for this release; diagnostics and refresh remain request-driven.
+- Process-local caches and diagnostics are bounded, best-effort, and reset with Worker lifecycle; they are not durable records.
+- Durable UVETA learning state is deliberately not introduced in this release. An observation-backed, timestamped and versioned persistent design can be added separately if required.
+- General-purpose conversation and guaranteed forecast accuracy are not acceptance criteria. Supported deterministic commands, mathematical correctness, evidence provenance, and honest uncertainty are.
