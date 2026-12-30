@@ -1,3 +1,4 @@
+
 import "./lib/error-capture";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
@@ -39,7 +40,7 @@ function isCatastrophicSsrErrorBody(body: string, responseStatus: number): boole
 
   const fields = payload as Record<string, unknown>;
   const expectedKeys = new Set(["message", "status", "unhandled"]);
-  if (!Object.keys(fields).every((key) => expectedKeys.has(key))) {
+  if (!Object.keys(fields).every((key => expectedKeys.has(key))) {
     return false;
   }
 
@@ -50,8 +51,8 @@ function isCatastrophicSsrErrorBody(body: string, responseStatus: number): boole
   );
 }
 
-// h3 swallows in-handler throws into a normal 500 Response with body
-// {"unhandled":true,"message":"HTTPError"} — try/catch alone never fires for those.
+// h3 can turn in-handler throws into a normal 500 Response.
+// This detects that response and preserves the branded error page.
 async function normalizeCatastrophicSsrResponse(response: Response): Promise<Response> {
   if (response.status < 500) return response;
   const contentType = response.headers.get("content-type") ?? "";
@@ -76,5 +77,24 @@ export default {
       console.error(error);
       return brandedErrorResponse();
     }
+  },
+
+  scheduled(
+    _controller: unknown,
+    _env: unknown,
+    ctx: { waitUntil: (promise: Promise<unknown>) => void },
+  ) {
+    const task = import("./lib/oracle-outcomes.server")
+      .then(({ evaluateMaturedOracleForecasts }) =>
+        evaluateMaturedOracleForecasts({ limit: 100 }),
+      )
+      .then((result) => {
+        console.log("[Oracle outcomes] Scheduled evaluation:", result);
+      })
+      .catch((error) => {
+        console.error("[Oracle outcomes] Scheduled evaluation failed:", error);
+      });
+
+    ctx.waitUntil(task);
   },
 };
