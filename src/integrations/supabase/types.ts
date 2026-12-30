@@ -36,6 +36,100 @@ export type Database = {
         }
         Relationships: []
       }
+      oracle_forecast_outcomes: {
+        Row: {
+          created_at: string
+          evaluated_at: string
+          forecast_id: string
+          id: string
+          metadata: NonNullable<Json>
+          outcome_source: string
+          realized_price: number
+          realized_return: number
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          evaluated_at?: string
+          forecast_id: string
+          id?: string
+          metadata?: NonNullable<Json>
+          outcome_source: string
+          realized_price: number
+          realized_return: number
+        }
+        Update: {
+          created_at?: string
+          evaluated_at?: string
+          forecast_id?: string
+          id?: string
+          metadata?: NonNullable<Json>
+          outcome_source?: string
+          realized_price?: number
+          realized_return?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "oracle_forecast_outcomes_forecast_id_fkey"
+            columns: ["forecast_id"]
+            isOneToOne: true
+            referencedRelation: "oracle_forecasts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      oracle_forecasts: {
+        Row: {
+          created_at: string
+          data_source: string
+          expected_return: number
+          forecast_type: string
+          forecasted_at: string
+          formula_version: string
+          id: string
+          lower_price: number
+          metadata: NonNullable<Json>
+          probability_up: number
+          spot_price: number
+          symbol: string
+          target_at: string
+          upper_price: number
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          data_source: string
+          expected_return: number
+          forecast_type?: string
+          forecasted_at: string
+          formula_version: string
+          id?: string
+          lower_price: number
+          metadata?: NonNullable<Json>
+          probability_up: number
+          spot_price: number
+          symbol: string
+          target_at: string
+          upper_price: number
+        }
+        Update: {
+          created_at?: string
+          data_source?: string
+          expected_return?: number
+          forecast_type?: string
+          forecasted_at?: string
+          formula_version?: string
+          id?: string
+          lower_price?: number
+          metadata?: NonNullable<Json>
+          probability_up?: number
+          spot_price?: number
+          symbol?: string
+          target_at?: string
+          upper_price?: number
+        }
+        Relationships: []
+      }
       user_roles: {
         Row: {
           id: string
