@@ -1,4 +1,5 @@
 
+
 export async function runOracleQuery(query: string) {
   const started = performance.now();
 
