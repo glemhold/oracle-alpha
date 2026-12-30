@@ -1,4 +1,5 @@
 
+
 const MARKET_TIME_ZONE = "America/New_York";
 
 export type ForecastHorizon =
@@ -48,12 +49,18 @@ function dateKey(date: Date): string {
   return `${p.year}-${p.month}-${p.day}`;
 }
 
-function utcDate(year: number, month: number, day: number): Date {
-  return new Date(Date.UTC(year, month - 1, day));
+function calendarDate(key: string): Date {
+  return new Date(`${key}T12:00:00Z`);
+}
+
+function shiftDate(key: string, days: number): string {
+  const date = calendarDate(key);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
 }
 
 function observedFixedHoliday(year: number, month: number, day: number): string {
-  const date = utcDate(year, month, day);
+  const date = new Date(Date.UTC(year, month - 1, day));
   const weekday = date.getUTCDay();
 
   if (weekday === 6) date.setUTCDate(date.getUTCDate() - 1);
@@ -68,8 +75,9 @@ function nthWeekday(
   weekday: number,
   nth: number
 ): string {
-  const first = utcDate(year, month, 1);
+  const first = new Date(Date.UTC(year, month - 1, 1));
   const offset = (weekday - first.getUTCDay() + 7) % 7;
+
   first.setUTCDate(1 + offset + (nth - 1) * 7);
   return first.toISOString().slice(0, 10);
 }
@@ -77,6 +85,7 @@ function nthWeekday(
 function lastWeekday(year: number, month: number, weekday: number): string {
   const last = new Date(Date.UTC(year, month, 0));
   const offset = (last.getUTCDay() - weekday + 7) % 7;
+
   last.setUTCDate(last.getUTCDate() - offset);
   return last.toISOString().slice(0, 10);
 }
@@ -96,7 +105,8 @@ function easterSunday(year: number): Date {
   const m = Math.floor((a + 11 * h + 22 * l) / 451);
   const month = Math.floor((h + l - 7 * m + 114) / 31);
   const day = ((h + l - 7 * m + 114) % 31) + 1;
-  return utcDate(year, month, day);
+
+  return new Date(Date.UTC(year, month - 1, day));
 }
 
 export function getMarketHolidays(year: number): Set<string> {
@@ -120,12 +130,14 @@ export function getMarketHolidays(year: number): Set<string> {
 }
 
 export function isTradingDay(date: Date): boolean {
-  const p = parts(date);
-  const weekday = date.getUTCDay();
   const key = dateKey(date);
+  const calendar = calendarDate(key);
+  const weekday = calendar.getUTCDay();
+  const year = Number(key.slice(0, 4));
 
   if (weekday === 0 || weekday === 6) return false;
-  return !getMarketHolidays(Number(p.year)).has(key);
+
+  return !getMarketHolidays(year).has(key);
 }
 
 function isEarlyClose(date: Date): boolean {
@@ -134,58 +146,71 @@ function isEarlyClose(date: Date): boolean {
   const key = dateKey(date);
 
   const thanksgiving = nthWeekday(year, 11, 4, 4);
-  const thanksgivingDate = new Date(`${thanksgiving}T12:00:00Z`);
-  thanksgivingDate.setUTCDate(thanksgivingDate.getUTCDate() + 1);
+  const dayAfterThanksgiving = shiftDate(thanksgiving, 1);
 
-  const christmasEve = `${year}-12-24`;
-
-  const july4 = new Date(`${year}-07-04T12:00:00Z`);
-  const july3 = new Date(`${year}-07-03T12:00:00Z`);
-  const july2 = new Date(`${year}-07-02T12:00:00Z`);
+  const july4 = `${year}-07-04`;
+  const july4Date = calendarDate(july4);
+  const julyWeekday = july4Date.getUTCDay();
 
   const julyEarlyDate =
-    july4.getUTCDay() === 1 ? july2 :
-    july4.getUTCDay() >= 2 && july4.getUTCDay() <= 5 ? july3 :
+    julyWeekday === 2 ? shiftDate(july4, -1) :
+    julyWeekday === 3 ? shiftDate(july4, -2) :
+    julyWeekday === 4 ? shiftDate(july4, -1) :
+    julyWeekday === 5 ? shiftDate(july4, -1) :
+    julyWeekday === 6 ? shiftDate(july4, -2) :
     null;
 
   return (
-    key === thanksgivingDate.toISOString().slice(0, 10) ||
-    key === christmasEve ||
-    (!!julyEarlyDate && key === julyEarlyDate.toISOString().slice(0, 10))
+    key === dayAfterThanksgiving ||
+    key === `${year}-12-24` ||
+    key === julyEarlyDate
   );
 }
 
 function zonedDateTimeToUtc(
   date: Date,
   hour: number,
-  minute = 0
+  minute = 0,
+  second = 0
 ): Date {
   const p = parts(date);
   const target = `${p.year}-${p.month}-${p.day}`;
-  const guess = new Date(`${target}T${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}:00Z`);
+
+  const guess = new Date(
+    `${target}T${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}:${String(second).padStart(2, "0")}Z`
+  );
 
   const formatted = parts(guess);
-  const displayedMinutes = Number(formatted.hour) * 60 + Number(formatted.minute);
-  const targetMinutes = hour * 60 + minute;
-  const correction = targetMinutes - displayedMinutes;
 
-  return new Date(guess.getTime() + correction * 60_000);
+  const displayedSeconds =
+    Number(formatted.hour) * 3600 +
+    Number(formatted.minute) * 60 +
+    Number(formatted.second);
+
+  const targetSeconds = hour * 3600 + minute * 60 + second;
+
+  const correction = targetSeconds - displayedSeconds;
+
+  return new Date(guess.getTime() + correction * 1000);
 }
 
 function sessionBounds(date: Date) {
-  const closeHour = isEarlyClose(date) ? 13 : 16;
+  const earlyClose = isEarlyClose(date);
+  const closeHour = earlyClose ? 13 : 16;
 
   return {
     open: zonedDateTimeToUtc(date, 9, 30),
     close: zonedDateTimeToUtc(date, closeHour),
-    closeLabel: isEarlyClose(date) ? "1:00 PM ET" : "4:00 PM ET",
+    closeLabel: earlyClose ? "1:00 PM ET" : "4:00 PM ET",
   };
 }
 
 export function getNextTradingSession(from = new Date()) {
+  const startingKey = dateKey(from);
+
   for (let offset = 0; offset < 370; offset++) {
-    const candidate = new Date(from);
-    candidate.setUTCDate(candidate.getUTCDate() + offset);
+    const key = shiftDate(startingKey, offset);
+    const candidate = calendarDate(key);
 
     if (!isTradingDay(candidate)) continue;
 
@@ -195,7 +220,9 @@ export function getNextTradingSession(from = new Date()) {
       return bounds;
     }
 
-    if (offset > 0) return bounds;
+    if (offset > 0) {
+      return bounds;
+    }
   }
 
   throw new Error("Unable to locate the next trading session.");
@@ -213,15 +240,10 @@ export function getMarketClock(now = new Date()): MarketClock {
   const regular = !!open && !!close && now >= open && now < close;
   const after = !!close && now >= close;
 
-  const nextOpen =
+  const nextSession =
     regular || pre
-      ? open!
-      : getNextTradingSession(new Date(now.getTime() + 24 * 60 * 60 * 1000)).open;
-
-  const nextClose =
-    regular || pre
-      ? close!
-      : getNextTradingSession(new Date(now.getTime() + 24 * 60 * 60 * 1000)).close;
+      ? bounds!
+      : getNextTradingSession(now);
 
   return {
     now,
@@ -234,8 +256,8 @@ export function getMarketClock(now = new Date()): MarketClock {
     isAfterHours: after,
     marketOpen: "9:30 AM ET",
     marketClose: bounds?.closeLabel ?? "4:00 PM ET",
-    nextOpen,
-    nextClose,
+    nextOpen: nextSession.open,
+    nextClose: nextSession.close,
     minutesUntilClose:
       regular && close
         ? Math.max(0, Math.floor((close.getTime() - now.getTime()) / 60_000))
@@ -258,16 +280,28 @@ export function addTradingSessions(
     throw new Error("Trading sessions must be a non-negative integer.");
   }
 
-  const result = new Date(start);
+  const startParts = parts(start);
+  let key = dateKey(start);
   let added = 0;
 
   while (added < sessions) {
-    result.setUTCDate(result.getUTCDate() + 1);
+    key = shiftDate(key, 1);
 
-    if (isTradingDay(result)) added++;
+    const candidate = calendarDate(key);
+
+    if (isTradingDay(candidate)) {
+      added++;
+    }
   }
 
-  return result;
+  const targetDate = calendarDate(key);
+
+  return zonedDateTimeToUtc(
+    targetDate,
+    Number(startParts.hour),
+    Number(startParts.minute),
+    Number(startParts.second)
+  );
 }
 
 export function parseForecastHorizon(
@@ -275,8 +309,14 @@ export function parseForecastHorizon(
 ): ForecastHorizon {
   const q = query.toLowerCase();
 
-  if (/\b(one|1)\s*hour|\b60\s*minutes|\bthis\s*hour\b/.test(q)) return "1h";
-  if (/\btonight\b|\bby\s*(the\s*)?close\b|\bmarket\s*close\b|\bend\s*of\s*(the\s*)?day\b/.test(q)) return "close";
+  if (/\b(one|1)\s*hour|\b60\s*minutes|\bthis\s*hour\b/.test(q)) {
+    return "1h";
+  }
+
+  if (/\btonight\b|\bby\s*(the\s*)?close\b|\bmarket\s*close\b|\bend\s*of\s*(the\s*)?day\b/.test(q)) {
+    return "close";
+  }
+
   if (/\b(20|twenty)\s*(trading\s*)?days?\b/.test(q)) return "20d";
   if (/\b(60|sixty)\s*(trading\s*)?days?\b/.test(q)) return "60d";
   if (/\b(5|five)\s*(trading\s*)?days?\b|\bone\s*week\b/.test(q)) return "5d";
@@ -295,18 +335,26 @@ export function getForecastTargetDate(
   switch (horizon) {
     case "1h":
       return new Date(now.getTime() + 60 * 60 * 1000);
+
     case "close":
-      return clock.isRegularSession
-        ? clock.nextClose
-        : clock.nextOpen;
+      if (clock.isTradingDay && now < clock.nextClose) {
+        return clock.nextClose;
+      }
+
+      return getNextTradingSession(now).close;
+
     case "1d":
       return addTradingSessions(now, 1);
+
     case "3d":
       return addTradingSessions(now, 3);
+
     case "5d":
       return addTradingSessions(now, 5);
+
     case "20d":
       return addTradingSessions(now, 20);
+
     case "60d":
       return addTradingSessions(now, 60);
   }
