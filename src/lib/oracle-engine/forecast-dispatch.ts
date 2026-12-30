@@ -1,216 +1,117 @@
 
-import {
-  logReturns,
-  mean,
-  stdev,
-} from "@/lib/indicators";
-
-import type { ForecastHorizon } from "./temporal-intelligence";
 
 import {
-  getMarketClock,
-  getForecastTargetDate,
-  formatMarketDateTime,
-} from "./temporal-intelligence";
+  currentPrice,
+  getHistory,
+  getQuotes,
+} from "@/lib/yahoo";
 
-export interface ForecastResult {
-  currentPrice: number;
-  expectedPrice: number;
-  medianPrice: number;
-  range68: {
-    low: number;
-    high: number;
-  };
-  range90: {
-    low: number;
-    high: number;
-  };
-  estimatedUpProbability: number;
-  estimatedDownProbability: number;
-  expectedReturnPct: number;
-  volatilityDailyPct: number;
-  horizonTradingDays: number;
-  targetDate: string;
-  model: string;
-  observations: number;
-  limitations: string[];
+import { extractCloses } from "@/lib/indicators";
+import { interpretResearchQuestion } from "./research-intent";
+import { forecastPriceRange } from "./forecasting-engine";
+
+function money(value: number): string {
+  return value.toLocaleString("en-US", {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
 }
 
-const MIN_OBSERVATIONS = 20;
-const MAX_OBSERVATIONS = 60;
-const DRIFT_SHRINKAGE = 0.25;
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value));
+function percent(value: number): string {
+  return `${value >= 0 ? "+" : ""}${value.toFixed(2)}%`;
 }
 
-function finitePositive(value: number): boolean {
-  return Number.isFinite(value) && value > 0;
-}
+export async function runForecastDispatch(
+  question: string,
+): Promise<string> {
+  const request = interpretResearchQuestion(question);
 
-function normalCdf(value: number): number {
-  const sign = value < 0 ? -1 : 1;
-  const x = Math.abs(value) / Math.sqrt(2);
+  if (!request.symbols.length) {
+    return [
+      "## ORACLE PRICE FORECAST",
+      "I need a stock ticker to calculate a forecast.",
+      "Example: Forecast AAPL over the next 5 trading days.",
+      "Oracle uses historical market data and mathematical estimates.",
+    ].join("\n\n");
+  }
 
-  const t = 1 / (1 + 0.3275911 * x);
+  const quotes = await getQuotes(request.symbols);
+  const quoteMap = new Map(
+    quotes.map(quote => [quote.symbol.toUpperCase(), quote]),
+  );
 
-  const erf =
-    1 -
-    (((((1.061405429 * t - 1.453152027) * t) +
-      1.421413741) * t -
-      0.284496736) * t +
-      0.254829592) *
-      t *
-      Math.exp(-x * x);
+  const results: string[] = [];
 
-  return 0.5 * (1 + sign * erf);
-}
+  for (const symbol of request.symbols) {
+    const quote = quoteMap.get(symbol.toUpperCase());
 
-function getHorizonTradingDays(
-  horizon: ForecastHorizon,
-  now: Date,
-): number {
-  switch (horizon) {
-    case "1h":
-      return 1 / 6.5;
-
-    case "close": {
-      const clock = getMarketClock(now);
-
-      if (clock.isRegularSession && clock.minutesUntilClose !== null) {
-        return Math.max(clock.minutesUntilClose / 390, 1 / 390);
-      }
-
-      return 1;
+    if (!quote) {
+      results.push(
+        `### ${symbol}\nCurrent market quote unavailable. No forecast generated.`,
+      );
+      continue;
     }
 
-    case "1d":
-      return 1;
+    const spot = currentPrice(quote);
 
-    case "3d":
-      return 3;
+    if (!spot || !Number.isFinite(spot)) {
+      results.push(
+        `### ${symbol}\nA valid current market price is unavailable.`,
+      );
+      continue;
+    }
 
-    case "5d":
-      return 5;
+    try {
+      const history = await getHistory(symbol, "6mo", "1d");
+      const closes = extractCloses(history);
 
-    case "20d":
-      return 20;
+      const forecast = forecastPriceRange(
+        spot,
+        closes,
+        request.horizon,
+      );
 
-    case "60d":
-      return 60;
-  }
-}
+      results.push([
+        `### ${symbol}`,
+        `Current available price: ${money(forecast.currentPrice)}`,
+        `Expected-price estimate: ${money(forecast.expectedPrice)}`,
+        `Median-price estimate: ${money(forecast.medianPrice)}`,
+        "",
+        `**68% model scenario range:** ${money(forecast.range68.low)} – ${money(forecast.range68.high)}`,
+        `**90% model scenario range:** ${money(forecast.range90.low)} – ${money(forecast.range90.high)}`,
+        "",
+        `Expected modeled return: ${percent(forecast.expectedReturnPct)}`,
+        `Model-implied upward estimate: ${forecast.estimatedUpProbability.toFixed(1)}%`,
+        `Model-implied downward estimate: ${forecast.estimatedDownProbability.toFixed(1)}%`,
+        `Daily historical volatility: ${forecast.volatilityDailyPct.toFixed(2)}%`,
+        `Historical observations: ${forecast.observations}`,
+        `Target date: ${forecast.targetDate}`,
+        `Model: ${forecast.model}`,
+      ].join("\n"));
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : "Forecast calculation unavailable.";
 
-function cleanReturns(values: number[]): number[] {
-  return values
-    .filter(value => Number.isFinite(value))
-    .map(value => clamp(value, -0.20, 0.20));
-}
-
-export function forecastPriceRange(
-  currentPrice: number,
-  historicalCloses: number[],
-  horizon: ForecastHorizon,
-  now = new Date(),
-): ForecastResult {
-  if (!finitePositive(currentPrice)) {
-    throw new Error("A valid positive current price is required.");
-  }
-
-  const validCloses = historicalCloses.filter(finitePositive);
-
-  if (validCloses.length < MIN_OBSERVATIONS + 1) {
-    throw new Error(
-      `At least ${MIN_OBSERVATIONS + 1} valid closing prices are required.`,
-    );
-  }
-
-  const returns = cleanReturns(
-    logReturns(validCloses).slice(-MAX_OBSERVATIONS),
-  );
-
-  if (returns.length < MIN_OBSERVATIONS) {
-    throw new Error("Insufficient historical return observations.");
+      results.push(`### ${symbol}\n${message}`);
+    }
   }
 
-  const dailyDrift = mean(returns);
-  const dailyVolatility = stdev(returns);
-
-  if (!Number.isFinite(dailyVolatility) || dailyVolatility <= 0) {
-    throw new Error("Historical volatility could not be estimated.");
-  }
-
-  const horizonDays = getHorizonTradingDays(horizon, now);
-
-  // Shrink historical drift toward zero to reduce noisy extrapolation.
-  const adjustedDrift = dailyDrift * DRIFT_SHRINKAGE;
-
-  const expectedLogReturn = adjustedDrift * horizonDays;
-  const horizonVolatility =
-    dailyVolatility * Math.sqrt(horizonDays);
-
-  const expectedPrice =
-    currentPrice *
-    Math.exp(
-      expectedLogReturn +
-      0.5 * horizonVolatility ** 2,
-    );
-
-  const medianPrice =
-    currentPrice * Math.exp(expectedLogReturn);
-
-  const z68 = 1;
-  const z90 = 1.6448536269514722;
-
-  function calculateRange(z: number) {
-    return {
-      low: currentPrice * Math.exp(
-        expectedLogReturn - z * horizonVolatility,
-      ),
-      high: currentPrice * Math.exp(
-        expectedLogReturn + z * horizonVolatility,
-      ),
-    };
-  }
-
-  const range68 = calculateRange(z68);
-  const range90 = calculateRange(z90);
-
-  const standardizedReturn =
-    dailyVolatility > 0
-      ? expectedLogReturn / horizonVolatility
-      : 0;
-
-  const upProbability = clamp(
-    normalCdf(standardizedReturn) * 100,
-    0,
-    100,
-  );
-
-  const targetDate = getForecastTargetDate(horizon, now);
-
-  return {
-    currentPrice,
-    expectedPrice,
-    medianPrice,
-    range68,
-    range90,
-    estimatedUpProbability: upProbability,
-    estimatedDownProbability: 100 - upProbability,
-    expectedReturnPct:
-      (expectedPrice / currentPrice - 1) * 100,
-    volatilityDailyPct: dailyVolatility * 100,
-    horizonTradingDays: horizonDays,
-    targetDate: formatMarketDateTime(targetDate),
-    model: "Historical log-return / lognormal scenario model",
-    observations: returns.length,
-    limitations: [
-      "Model-implied estimates are not empirically calibrated probabilities.",
-      "Historical returns and volatility may not represent future market conditions.",
-      "The model does not account for future news, earnings surprises, or unexpected events.",
-      "Price ranges are mathematical scenarios, not guaranteed boundaries.",
-      "Intraday forecasts use daily historical data and therefore have limited intraday precision.",
-      "The expected price is a mathematical estimate, not a guaranteed future price.",
-    ],
-  };
+  return [
+    "## ORACLE — QUANTITATIVE PRICE FORECAST",
+    `Question: ${request.originalQuestion}`,
+    `Forecast horizon: ${request.horizon}`,
+    "",
+    ...results,
+    "",
+    "### IMPORTANT MODEL LIMITATIONS",
+    "- These are mathematical estimates, not guaranteed future prices.",
+    "- Directional percentages are model-implied estimates, not empirically calibrated probabilities.",
+    "- Historical daily data cannot provide precise intraday forecasting.",
+    "- Unexpected news, market events, liquidity changes, and volatility shifts can invalidate estimates.",
+    "- The model does not provide buy or sell instructions.",
+  ].join("\n\n");
 }
