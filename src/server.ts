@@ -40,7 +40,8 @@ function isCatastrophicSsrErrorBody(body: string, responseStatus: number): boole
 
   const fields = payload as Record<string, unknown>;
   const expectedKeys = new Set(["message", "status", "unhandled"]);
-  if (!Object.keys(fields).every((key => expectedKeys.has(key))) {
+
+  if (!Object.keys(fields).every((key) => expectedKeys.has(key))) {
     return false;
   }
 
@@ -51,14 +52,14 @@ function isCatastrophicSsrErrorBody(body: string, responseStatus: number): boole
   );
 }
 
-// h3 can turn in-handler throws into a normal 500 Response.
-// This detects that response and preserves the branded error page.
 async function normalizeCatastrophicSsrResponse(response: Response): Promise<Response> {
   if (response.status < 500) return response;
+
   const contentType = response.headers.get("content-type") ?? "";
   if (!contentType.includes("application/json")) return response;
 
   const body = await response.clone().text();
+
   if (!isCatastrophicSsrErrorBody(body, response.status)) {
     return response;
   }
@@ -98,3 +99,4 @@ export default {
     ctx.waitUntil(task);
   },
 };
+
