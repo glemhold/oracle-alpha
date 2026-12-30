@@ -3,11 +3,17 @@ import { getTopFindsCached } from "../../routes/api/top-finds";
 import { getNextBigCached } from "../../routes/api/next-big";
 import { getQuotes } from "@/lib/yahoo";
 import { interpretResearchQuestion } from "./research-intent";
+import {
+  getForecastTargetDate,
+  getMarketClock,
+  formatMarketDateTime,
+} from "./temporal-intelligence";
 
 type AnyRecord = Record<string, any>;
 
 const fmt = (n: unknown, digits = 2): string => {
   if (typeof n !== "number" || !Number.isFinite(n)) return "Unavailable";
+
   return n.toLocaleString("en-US", {
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,
@@ -53,8 +59,26 @@ function explainIntent(intent: string): string {
   return descriptions[intent] ?? "Quantitative research";
 }
 
+function normalizeSignals(...values: unknown[]): string[] {
+  const result = new Set<string>();
+
+  for (const value of values) {
+    if (Array.isArray(value)) {
+      for (const signal of value) {
+        if (typeof signal === "string" && signal.trim()) {
+          result.add(signal.trim().toUpperCase());
+        }
+      }
+    } else if (typeof value === "string" && value.trim()) {
+      result.add(value.trim().toUpperCase());
+    }
+  }
+
+  return [...result];
+}
+
 function scoreTurnaround(item: AnyRecord): number {
-  const signals = Array.isArray(item.signals) ? item.signals : [];
+  const signals = normalizeSignals(item.signals);
   let score = 0;
 
   if (signals.includes("OVERSOLD")) score += 25;
@@ -63,6 +87,7 @@ function scoreTurnaround(item: AnyRecord): number {
   if (signals.includes("TREND_THRUST")) score += 10;
   if (signals.includes("MOMENTUM_BREAKDOWN")) score -= 20;
   if (signals.includes("52W_LOW_TEST")) score += 5;
+  if (signals.includes("OVERBOUGHT")) score -= 10;
 
   return score;
 }
@@ -72,18 +97,23 @@ function rankCandidates(
   topFinds: AnyRecord[],
   movers: AnyRecord[],
   limit: number,
+  requestedSymbols: string[],
 ): AnyRecord[] {
   const combined = new Map<string, AnyRecord>();
 
   for (const item of topFinds) {
+    if (!item.symbol) continue;
+
     combined.set(item.symbol, {
       ...item,
       source: "Top Finds scanner",
-      signals: [item.signal].filter(Boolean),
+      signals: normalizeSignals(item.signal),
     });
   }
 
   for (const item of movers) {
+    if (!item.symbol) continue;
+
     const existing = combined.get(item.symbol);
 
     combined.set(item.symbol, {
@@ -92,33 +122,50 @@ function rankCandidates(
       source: existing
         ? "Combined scanner data"
         : "Next Big scanner",
+      signals: normalizeSignals(existing?.signals, item.signals),
     });
   }
 
-  const candidates = [...combined.values()];
+  let candidates = [...combined.values()];
 
-  const ranked = candidates.map((item) => {
-    const turnaroundScore = scoreTurnaround(item);
+  if (requestedSymbols.length) {
+    const requested = new Set(requestedSymbols);
+    candidates = candidates.filter(item => requested.has(item.symbol));
+  }
 
-    let researchScore = Number(item.score ?? item.anomaly_score ?? 0);
+  const ranked = candidates.map(item => {
+    const signals = normalizeSignals(item.signals);
+    const bull = Number(item.bull_prob);
+    const bear = Number(item.bear_prob);
+
+    let researchScore = Number(
+      item.score ?? item.anomaly_score ?? 0
+    );
 
     if (intent === "turnaround_scan") {
-      researchScore = turnaroundScore + Number(item.bull_prob ?? 0) * 0.1;
+      researchScore =
+        scoreTurnaround({ ...item, signals }) +
+        (Number.isFinite(bull) ? bull * 0.1 : 0);
     } else if (
       intent === "downside_scan" ||
       intent === "sell_risk_scan"
     ) {
       researchScore =
-        Number(item.bear_prob ?? 0) +
-        (item.signals?.includes("MOMENTUM_BREAKDOWN") ? 20 : 0) +
-        (item.signals?.includes("VOL_EXPANSION") ? 10 : 0);
+        (Number.isFinite(bear) ? bear : 0) +
+        (signals.includes("MOMENTUM_BREAKDOWN") ? 20 : 0) +
+        (signals.includes("VOL_EXPANSION") ? 10 : 0) +
+        (signals.includes("OVERBOUGHT") ? 5 : 0);
     } else if (intent === "upside_scan") {
       researchScore =
-        Number(item.bull_prob ?? 0) +
+        (Number.isFinite(bull) ? bull : 0) +
         Number(item.anomaly_score ?? item.score ?? 0) * 0.2;
     }
 
-    return { ...item, researchScore };
+    return {
+      ...item,
+      signals,
+      researchScore,
+    };
   });
 
   ranked.sort((a, b) => b.researchScore - a.researchScore);
@@ -127,7 +174,7 @@ function rankCandidates(
 }
 
 function formatCandidate(item: AnyRecord, index: number): string {
-  const signals = Array.isArray(item.signals)
+  const signals = item.signals.length
     ? item.signals.join(", ")
     : "No additional signals";
 
@@ -139,22 +186,28 @@ function formatCandidate(item: AnyRecord, index: number): string {
     `${index + 1}. **${item.symbol}**`,
     `Current available quote: ${money(item.price)}`,
     `Daily change: ${percent(item.change_pct)}`,
-    `Research score: ${fmt(item.researchScore, 1)}`,
+    `Research ranking score: ${fmt(item.researchScore, 1)}`,
     `Historical momentum: 5-day ${percent(item.ret_5d)}; 20-day ${percent(item.ret_20d)}`,
     `RSI: ${fmt(item.rsi14, 1)}`,
     `Signals: ${signals}`,
     hasProxy
-      ? `Directional heuristic: bullish ${fmt(item.bull_prob, 0)}% / bearish ${fmt(item.bear_prob, 0)}% — UNCALIBRATED, NOT A VERIFIED PROBABILITY`
+      ? `Uncalibrated directional model output: bullish ${fmt(item.bull_prob, 0)}% / bearish ${fmt(item.bear_prob, 0)}%. These are heuristic scores, not verified probabilities.`
       : "",
-    `Scanner: ${item.source}`,
+    `Scanner source: ${item.source}`,
     item.catalyst ? `Research context: ${item.catalyst}` : "",
+    item.why ? `Signal explanation: ${item.why}` : "",
   ]
     .filter(Boolean)
     .join("\n");
 }
 
-export async function runResearchDispatch(question: string): Promise<string> {
+export async function runResearchDispatch(
+  question: string
+): Promise<string> {
   const request = interpretResearchQuestion(question);
+  const now = new Date();
+  const clock = getMarketClock(now);
+  const target = getForecastTargetDate(request.horizon, now);
 
   const [topResult, moverResult] = await Promise.all([
     getTopFindsCached().catch(() => null),
@@ -177,30 +230,34 @@ export async function runResearchDispatch(question: string): Promise<string> {
     topFinds,
     movers,
     request.requestedLimit,
+    request.symbols,
   );
 
   if (request.symbols.length) {
-    const requested = new Set(request.symbols);
-    candidates = candidates.filter((item) => requested.has(item.symbol));
-
-    const missing = request.symbols.filter(
-      (symbol) => !candidates.some((item) => item.symbol === symbol),
-    );
+    const found = new Set(candidates.map(item => item.symbol));
+    const missing = request.symbols.filter(symbol => !found.has(symbol));
 
     if (missing.length) {
       const quotes = await getQuotes(missing).catch(() => []);
+
       for (const quote of quotes as AnyRecord[]) {
+        const price =
+          quote.marketState?.toUpperCase().includes("PRE")
+            ? quote.preMarketPrice ?? quote.regularMarketPrice
+            : quote.marketState?.toUpperCase().includes("POST")
+              ? quote.postMarketPrice ?? quote.regularMarketPrice
+              : quote.regularMarketPrice ??
+                quote.postMarketPrice ??
+                quote.preMarketPrice;
+
         candidates.push({
           symbol: quote.symbol,
-          price:
-            quote.preMarketPrice ??
-            quote.postMarketPrice ??
-            quote.regularMarketPrice,
+          price,
           change_pct:
+            quote.regularMarketChangePercent ??
             quote.preMarketChangePercent ??
-            quote.postMarketChangePercent ??
-            quote.regularMarketChangePercent,
-          source: "Live quote only",
+            quote.postMarketChangePercent,
+          source: "Live quote only — not scanner ranked",
           researchScore: null,
           signals: [],
         });
@@ -218,22 +275,36 @@ export async function runResearchDispatch(question: string): Promise<string> {
     ].join("\n\n");
   }
 
-  const generatedAt = new Date().toISOString();
+  const generatedAt =
+    topResult?.generated_at ??
+    moverResult?.generated_at ??
+    now.toISOString();
+
+  const sessionLabel: Record<string, string> = {
+    PRE_MARKET: "Pre-market",
+    REGULAR: "Regular trading session",
+    AFTER_HOURS: "After-hours",
+    CLOSED: "Market closed",
+  };
 
   return [
     `## ORACLE — ${explainIntent(request.intent).toUpperCase()}`,
     `Question: ${request.originalQuestion}`,
-    `Requested horizon: ${horizonLabel(request.horizon)}`,
-    `Scanner data generated: ${topResult?.generated_at ?? moverResult?.generated_at ?? generatedAt}`,
+    `Research horizon: ${horizonLabel(request.horizon)}`,
+    `Calculated target date: ${formatMarketDateTime(target)}`,
+    `Current market session: ${sessionLabel[clock.session]}`,
+    `New York market date: ${clock.localDate}`,
+    `Scanner data generated: ${generatedAt}`,
     `Results: ${candidates.length}`,
     "",
     ...candidates.map(formatCandidate),
     "",
     "### MODEL LIMITATIONS",
-    "- Research scores are ranking metrics, not probabilities.",
-    "- Bullish/bearish percentages from the anomaly scanner are uncalibrated heuristic estimates.",
-    "- Current quotes may be delayed; the provider's observation timestamp is not guaranteed.",
-    "- This scanner does not yet calculate a validated future price target or the exact time a price may be reached.",
+    "- Research scores rank available signals; they are not probabilities.",
+    "- Bullish/bearish percentages are uncalibrated heuristic estimates, not validated odds.",
+    "- Current quotes may be delayed or stale.",
+    "- The target date is a calculated research horizon, not a prediction of when a price will be reached.",
+    "- This version does not yet calculate a validated future price target.",
     "- No result guarantees a market outcome or tells you to buy or sell.",
   ].join("\n\n");
 }
