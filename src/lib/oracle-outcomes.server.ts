@@ -1,3 +1,4 @@
+
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { getHistory } from "@/lib/yahoo";
 
@@ -10,6 +11,12 @@ type Forecast = {
   probability_up: string | number | null;
   lower_price: string | number | null;
   upper_price: string | number | null;
+};
+
+type HistoricalOutcome = {
+  forecast_id: string;
+  realized_price: string | number;
+  realized_return: string | number;
 };
 
 function finite(value: unknown): number | null {
@@ -25,6 +32,137 @@ function average(values: number[]): number | null {
   return values.length
     ? values.reduce((a, b) => a + b, 0) / values.length
     : null;
+}
+
+async function calculateHistoricalMetrics(db: any) {
+  const outcomes: HistoricalOutcome[] = [];
+  const pageSize = 1000;
+  let offset = 0;
+
+  // Read all recorded outcomes using pagination.
+  while (true) {
+    const { data, error } = await db
+      .from("oracle_forecast_outcomes")
+      .select("forecast_id,realized_price,realized_return")
+      .order("evaluated_at", { ascending: true })
+      .range(offset, offset + pageSize - 1);
+
+    if (error) {
+      throw new Error(
+        `Historical outcome retrieval failed: ${error.message}`,
+      );
+    }
+
+    if (!data?.length) break;
+
+    outcomes.push(...(data as HistoricalOutcome[]));
+
+    offset += pageSize;
+
+    if (data.length < pageSize) break;
+  }
+
+  const brierScores: number[] = [];
+  const returnErrors: number[] = [];
+  const intervalCoverage: number[] = [];
+
+  // Retrieve original forecasts in manageable batches.
+  const chunkSize = 500;
+
+  for (let i = 0; i < outcomes.length; i += chunkSize) {
+    const chunk = outcomes.slice(i, i + chunkSize);
+    const ids = chunk.map((outcome) => outcome.forecast_id);
+
+    const { data: forecasts, error } = await db
+      .from("oracle_forecasts")
+      .select(
+        "id,expected_return,probability_up,lower_price,upper_price",
+      )
+      .in("id", ids);
+
+    if (error) {
+      throw new Error(
+        `Historical forecast retrieval failed: ${error.message}`,
+      );
+    }
+
+    const forecastMap = new Map(
+      (forecasts ?? []).map((forecast: any) => [
+        forecast.id,
+        forecast,
+      ]),
+    );
+
+    for (const outcome of chunk) {
+      const forecast = forecastMap.get(outcome.forecast_id);
+
+      if (!forecast) continue;
+
+      const realizedPrice = finite(outcome.realized_price);
+      const realizedReturn = finite(outcome.realized_return);
+
+      if (
+        realizedPrice === null ||
+        realizedPrice <= 0 ||
+        realizedReturn === null
+      ) {
+        continue;
+      }
+
+      // Historical Brier score.
+      const probability = finite(forecast.probability_up);
+
+      if (
+        probability !== null &&
+        probability >= 0 &&
+        probability <= 1
+      ) {
+        const actual = realizedReturn > 0 ? 1 : 0;
+
+        brierScores.push(
+          (probability - actual) ** 2,
+        );
+      }
+
+      // Historical expected-return MAE.
+      const expected = finite(forecast.expected_return);
+
+      if (expected !== null) {
+        returnErrors.push(
+          Math.abs(expected - realizedReturn),
+        );
+      }
+
+      // Historical forecast interval coverage.
+      const lower = finite(forecast.lower_price);
+      const upper = finite(forecast.upper_price);
+
+      if (
+        lower !== null &&
+        upper !== null &&
+        lower <= upper
+      ) {
+        intervalCoverage.push(
+          realizedPrice >= lower && realizedPrice <= upper
+            ? 1
+            : 0,
+        );
+      }
+    }
+  }
+
+  return {
+    totalEvaluatedForecasts: outcomes.length,
+
+    brierScore: average(brierScores),
+    brierSampleSize: brierScores.length,
+
+    expectedReturnMae: average(returnErrors),
+    expectedReturnSampleSize: returnErrors.length,
+
+    intervalCoverage: average(intervalCoverage),
+    intervalCoverageSampleSize: intervalCoverage.length,
+  };
 }
 
 export async function evaluateMaturedOracleForecasts(
@@ -43,8 +181,7 @@ export async function evaluateMaturedOracleForecasts(
   const pageSize = 250;
   let offset = 0;
 
-  // Paginate so previously evaluated forecasts cannot permanently
-  // occupy the first page and starve newer forecasts.
+  // Find matured forecasts that have not already been evaluated.
   while (pending.length < limit && offset < 5000) {
     const { data, error } = await db
       .from("oracle_forecasts")
@@ -68,7 +205,9 @@ export async function evaluateMaturedOracleForecasts(
     if (outcomeError) throw new Error(outcomeError.message);
 
     const completed = new Set(
-      (existing ?? []).map((o: { forecast_id: string }) => o.forecast_id),
+      (existing ?? []).map(
+        (o: { forecast_id: string }) => o.forecast_id,
+      ),
     );
 
     for (const forecast of data as Forecast[]) {
@@ -78,12 +217,9 @@ export async function evaluateMaturedOracleForecasts(
     }
 
     offset += pageSize;
+
     if (data.length < pageSize) break;
   }
-
-  const brier: number[] = [];
-  const returnErrors: number[] = [];
-  const coverage: number[] = [];
 
   let evaluated = 0;
   let skipped = 0;
@@ -115,8 +251,6 @@ export async function evaluateMaturedOracleForecasts(
         )
         .sort((a, b) => a.t - b.t)[0];
 
-      // Keep forecast pending if the provider hasn't published
-      // the required daily bar yet.
       if (!targetBar) {
         skipped++;
         continue;
@@ -152,47 +286,11 @@ export async function evaluateMaturedOracleForecasts(
           skipped++;
           continue;
         }
+
         throw error;
       }
 
       evaluated++;
-
-      // Brier score: probability forecast versus actual direction.
-      const probability = finite(forecast.probability_up);
-
-      if (
-        probability !== null &&
-        probability >= 0 &&
-        probability <= 1
-      ) {
-        const actual = realizedReturn > 0 ? 1 : 0;
-        brier.push((probability - actual) ** 2);
-      }
-
-      // Expected-return absolute error.
-      const expected = finite(forecast.expected_return);
-
-      if (expected !== null) {
-        returnErrors.push(
-          Math.abs(expected - realizedReturn),
-        );
-      }
-
-      // Actual coverage of the forecast interval.
-      const lower = finite(forecast.lower_price);
-      const upper = finite(forecast.upper_price);
-
-      if (
-        lower !== null &&
-        upper !== null &&
-        lower <= upper
-      ) {
-        coverage.push(
-          realizedPrice >= lower && realizedPrice <= upper
-            ? 1
-            : 0,
-        );
-      }
     } catch (error) {
       failed++;
 
@@ -203,12 +301,14 @@ export async function evaluateMaturedOracleForecasts(
     }
   }
 
+  // Calculate metrics across the complete historical outcome database.
+  const historical = await calculateHistoricalMetrics(db);
+
   return {
     evaluated,
     skipped,
     failed,
-    brierScore: average(brier),
-    expectedReturnMae: average(returnErrors),
-    intervalCoverage: average(coverage),
+
+    historical,
   };
 }
