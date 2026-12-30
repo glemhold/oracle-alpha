@@ -69,6 +69,7 @@ export function lognormalSummary(spot: number, drift: number, variance: number) 
   // Three disjoint outcomes relative to spot; base is ±half a horizon SD.
   const pBear = sd > 0 ? normalCdf((-0.5 * sd - drift) / sd) : drift < 0 ? 1 : 0;
   const pBull = sd > 0 ? 1 - normalCdf((0.5 * sd - drift) / sd) : drift > 0 ? 1 : 0;
+  if (!Number.isFinite(spot * Math.exp(drift + 1.644853626951 * sd)) || !Number.isFinite(Math.expm1(drift + variance / 2))) throw new Error("Scenario overflow");
   return {
     median: spot * Math.exp(drift),
     expectedReturn: Math.expm1(drift + variance / 2),

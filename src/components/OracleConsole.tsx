@@ -95,7 +95,7 @@ export const OracleConsole = forwardRef<OracleHandle, {
         <div className="flex items-center gap-3 font-mono text-xs tracking-widest">
           <span className="pulse-dot inline-block h-2 w-2 rounded-full bg-primary" />
           <span className="text-primary">OMEGA THETA ∞</span>
-          <span className="text-muted-foreground">/ ADAPTIVE COGNITIVE SYSTEM · UNLIMITED PROMPTS</span>
+          <span className="text-muted-foreground">/ INDEPENDENT QUANTITATIVE ENGINE</span>
         </div>
         <div className="flex gap-1.5">
           {AGENTS.map((a) => (
@@ -109,7 +109,7 @@ export const OracleConsole = forwardRef<OracleHandle, {
         {messages.length === 0 && (
           <div className="font-mono text-xs text-muted-foreground space-y-4">
             <div>
-              <span className="text-primary">OMEGA://</span> Adaptive cognitive system. Ask anything — tickers, regimes, theory, free-form.
+              <span className="text-primary">OMEGA://</span> Deterministic analysis. Ask for supported calculations, tickers, regimes, and indicator explanations.
               Live Yahoo/NASDAQ feed + Oracle 100-formula behavioral state-space underneath.
             </div>
             <div>
@@ -178,7 +178,7 @@ export const OracleConsole = forwardRef<OracleHandle, {
           </button>
         </div>
         <div className="mt-1 text-[10px] font-mono text-muted-foreground tracking-wider">
-          ⏎ EXEC · ⇧⏎ NEWLINE · LIVE FEED + ORACLE100 · AI-GROUNDED · NOT INVESTMENT ADVICE
+          ⏎ EXEC · ⇧⏎ NEWLINE · LIVE FEED + ORACLE100 · NO GENERATIVE AI REQUIRED · NOT INVESTMENT ADVICE
         </div>
       </div>
     </div>

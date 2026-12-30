@@ -6,4 +6,4 @@
 - [ ] Market-data provenance, caching and failure handling.
 - [ ] Private System dashboard and sign-in.
 - [ ] Verify terminal and existing dashboards, tests and typecheck.
-- [ ] Authorize the confirmed owner account (waiting for owner email and account).
+- [ ] Authorize glemalicious@gmail.com after verified sign-up; no other account receives administrator permission.

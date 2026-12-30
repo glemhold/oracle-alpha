@@ -8,6 +8,13 @@
       "when": 1797890264568,
       "tag": "0000_oracle_system_administrator",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798645163824,
+      "tag": "0001_oracle_confirmed_owner",
+      "breakpoints": true
     }
   ]
 }

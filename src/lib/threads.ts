@@ -1,5 +1,5 @@
 // LocalStorage thread + message persistence for the Oracle console.
-import type { UIMessage } from "ai";
+export type UIMessage = { id: string; role: "user" | "assistant" | "system"; parts: { type: "text"; text: string }[] };
 
 const KEY = "anomaly_threads_v1";
 

@@ -9,7 +9,7 @@ import { getTopFindsCached } from "../../routes/api/top-finds";
 import { getNextBigCached } from "../../routes/api/next-big";
 import { getNewsCached } from "../../routes/api/news";
 import { getPulseCached } from "../../routes/api/pulse";
-import { computeOracle100 } from "@/lib/oracle100";
+import { computeOracle100FromBars } from "@/lib/oracle100";
 import { REGIONS, SECTORS } from "@/lib/universes";
 import { getPrivateEquityCached } from "../../routes/api/private-equity";
 import { computeMetaState } from "@/lib/meta-state";
@@ -242,7 +242,7 @@ async function synthTicker(
 
       const beh = await tickerBehavioral(sym).catch(() => null as any);
       const oracle = deep
-        ? await computeOracle100({ symbol: sym }).catch(() => null)
+        ? Promise.resolve().then(() => computeOracle100FromBars({ symbol: sym }, bars)).catch(() => null)
         : null;
 
       const biases = namedBiases(rsi14, distHigh, distLow, volZ);
@@ -402,11 +402,11 @@ async function synthTicker(
           forecastedAt,
           targetAt,
           spotPrice: anchorSpot,
-          expectedReturn: scenario.median / anchorSpot - 1,
+          expectedReturn: scenario.expectedReturn,
           probabilityUp: scenario.pUp,
           lowerPrice: scenario.p05,
           upperPrice: scenario.p95,
-          dataSource: "Yahoo Finance",
+          dataSource: liveQuote?.source ?? "unknown",
           formulaVersion: "scenario-lognormal-v1",
           forecastType: "uncalibrated",
           metadata: {

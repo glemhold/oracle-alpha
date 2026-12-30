@@ -8,6 +8,8 @@ import {
   Scripts,
   type ErrorComponentProps,
 } from "@tanstack/react-router";
+import { useEffect } from "react";
+import { supabase } from "@/integrations/supabase/client";
 import { Toaster } from "@/components/ui/sonner";
 
 import appCss from "../styles.css?url";
@@ -75,15 +77,15 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "oracle alpha" },
-      { name: "description", content: "Oracle Alpha ∞ is an institutional-grade AI for financial market analysis, intelligence, and probabilistic forecasting." },
+      { name: "description", content: "Oracle Alpha ∞ is an independent quantitative engine for financial analysis, evidence and assumption-aware scenarios." },
       { name: "author", content: "Lovable" },
       { property: "og:title", content: "oracle alpha" },
-      { property: "og:description", content: "Oracle Alpha ∞ is an institutional-grade AI for financial market analysis, intelligence, and probabilistic forecasting." },
+      { property: "og:description", content: "Oracle Alpha ∞ is an independent quantitative engine for financial analysis, evidence and assumption-aware scenarios." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
       { name: "twitter:site", content: "@Lovable" },
       { name: "twitter:title", content: "oracle alpha" },
-      { name: "twitter:description", content: "Oracle Alpha ∞ is an institutional-grade AI for financial market analysis, intelligence, and probabilistic forecasting." },
+      { name: "twitter:description", content: "Oracle Alpha ∞ is an independent quantitative engine for financial analysis, evidence and assumption-aware scenarios." },
     ],
     links: [
       {
@@ -114,6 +116,17 @@ function RootShell({ children }: { children: React.ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+  const router = useRouter();
+  useEffect(() => {
+    const { data } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!["SIGNED_IN", "SIGNED_OUT", "USER_UPDATED", "PASSWORD_RECOVERY"].includes(event)) return;
+      queryClient.setQueryData(["auth-session"], session);
+      if (event === "SIGNED_OUT") queryClient.removeQueries({ queryKey: ["oracle-system"] });
+      else queryClient.invalidateQueries();
+      router.invalidate();
+    });
+    return () => data.subscription.unsubscribe();
+  }, [queryClient, router]);
 
   return (
     <QueryClientProvider client={queryClient}>

@@ -1,0 +1,9 @@
+import {createFileRoute,Link} from "@tanstack/react-router";
+import {useEffect,useState} from "react";
+import {supabase} from "@/integrations/supabase/client";
+import {Button} from "@/components/ui/button";
+export const Route=createFileRoute("/reset-password")({component:Reset,head:()=>({meta:[{title:"Oracle Alpha — Reset password"},{name:"description",content:"Recover your Oracle Alpha account."},{property:"og:title",content:"Oracle Alpha — Reset password"},{property:"og:description",content:"Account recovery."},{property:"og:type",content:"website"},{name:"twitter:card",content:"summary"}]})});
+function Reset(){const[recovery,setRecovery]=useState(false),[password,setPassword]=useState(""),[message,setMessage]=useState(""),[busy,setBusy]=useState(false);useEffect(()=>{setRecovery(new URLSearchParams(window.location.hash.slice(1)).get("type")==="recovery");},[]);
+ async function save(e:React.FormEvent){e.preventDefault();setBusy(true);const{error}=await supabase.auth.updateUser({password});setMessage(error?"The recovery link could not be used. Request a new link.":"Password updated. You can now sign in.");setBusy(false);}
+ return <main className="min-h-screen bg-background p-6 font-mono"><section className="max-w-md mx-auto border border-border bg-card p-6 space-y-4"><h1 className="text-primary">RESET PASSWORD</h1>{recovery?<form onSubmit={save}><label>New password<input className="block bg-background border border-border p-2 my-3 w-full" type="password" autoComplete="new-password" minLength={8} required value={password} onChange={e=>setPassword(e.target.value)}/></label><Button disabled={busy}>Save password</Button></form>:<p>Open the recovery link from your email to reset your password.</p>}<p role="status">{message}</p><Link to="/auth" className="text-primary">Back to sign-in</Link></section></main>;
+}

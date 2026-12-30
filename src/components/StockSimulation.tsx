@@ -33,7 +33,7 @@ export function StockSimulation({ symbol, onAsk }: { symbol: string; onAsk?: (p:
     <div className="bg-card border border-border p-3 font-mono">
       <div className="flex items-baseline justify-between mb-2 flex-wrap gap-2">
         <div>
-          <div className="text-[10px] tracking-[0.3em] text-muted-foreground">▸ MONTE CARLO · ORACLE-DRIVEN</div>
+          <div className="text-[10px] tracking-[0.3em] text-muted-foreground">▸ MONTE CARLO · SEEDED HISTORICAL MODEL</div>
           <div className="text-sm tracking-widest text-primary">{symbol} · {horizon}D PROJECTION</div>
         </div>
         <div className="flex gap-1">
@@ -52,6 +52,7 @@ export function StockSimulation({ symbol, onAsk }: { symbol: string; onAsk?: (p:
       {data && (
         <>
           <FanChart data={data} />
+          <p className="text-[10px] text-muted-foreground">Independent normal daily log returns; capped historical drift; 42 seed. 5th–95th percentiles are a 90% model interval, not guaranteed forecasts.</p>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mt-3 text-[10px]">
             <Stat label="LAST" value={`$${data.last_price.toFixed(2)}`} />
             <Stat label="EXPECTED" value={`$${data.terminal.expected.toFixed(2)}`} />
@@ -59,12 +60,12 @@ export function StockSimulation({ symbol, onAsk }: { symbol: string; onAsk?: (p:
             <Stat label="ORACLE Ψ" value={data.oracle_signal != null ? data.oracle_signal.toFixed(3) : "—"} color={data.oracle_signal != null ? (data.oracle_signal >= 0 ? "bull" : "bear") : undefined} />
             <Stat label="P(+10%)" value={`${(data.terminal.prob_up_10pct * 100).toFixed(1)}%`} color="bull" />
             <Stat label="P(−10%)" value={`${(data.terminal.prob_dn_10pct * 100).toFixed(1)}%`} color="bear" />
-            <Stat label="95% LO" value={`$${data.terminal.p05.toFixed(2)}`} />
-            <Stat label="95% HI" value={`$${data.terminal.p95.toFixed(2)}`} />
+            <Stat label="5TH PCTL" value={`$${data.terminal.p05.toFixed(2)}`} />
+            <Stat label="95TH PCTL" value={`$${data.terminal.p95.toFixed(2)}`} />
           </div>
           {onAsk && (
             <button
-              onClick={() => onAsk(`Run a full Oracle synthesis on ${symbol}. The ${horizon}d Monte Carlo (250 paths, drift-anchored to Oracle100 signal=${data.oracle_signal}) shows P(up)=${(data.terminal.prob_up*100).toFixed(1)}%, expected=$${data.terminal.expected.toFixed(2)}, 95% band [$${data.terminal.p05.toFixed(2)}, $${data.terminal.p95.toFixed(2)}]. Synthesize quant + behavior + risk + scenarios.`)}
+              onClick={() => onAsk(`Run a full Oracle synthesis on ${symbol}. The ${horizon}d Monte Carlo (250 paths, historical drift; Oracle heuristic=${data.oracle_signal}) shows P(up)=${(data.terminal.prob_up*100).toFixed(1)}%, expected=$${data.terminal.expected.toFixed(2)}, 90% model interval [$${data.terminal.p05.toFixed(2)}, $${data.terminal.p95.toFixed(2)}]. Synthesize quant + behavior + risk + scenarios.`)}
               className="mt-3 text-[10px] text-primary hover:underline"
             >→ Ask Oracle to synthesize this simulation</button>
           )}

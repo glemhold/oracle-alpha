@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { Link, createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { MacroGrid } from "@/components/MacroGrid";
 import { OracleConsole, type OracleHandle } from "@/components/OracleConsole";
@@ -189,8 +189,9 @@ function Index() {
             <SymbolSearch onPick={(s) => setActiveSymbol(s)} />
           </div>
           <div className="flex items-center gap-3 font-mono text-[10px] tracking-widest text-muted-foreground">
+            <Link to="/system" className="text-primary">SYSTEM</Link>
             <Clock />
-            <span className="text-bull">● FEED LIVE</span>
+            <span className="text-bull">● DATA FEEDS</span>
           </div>
         </div>
       </header>
@@ -281,7 +282,7 @@ function Index() {
               <div className="font-mono">
                 <div className="text-[10px] tracking-[0.3em] text-muted-foreground">▸ BAG · SIMULATION</div>
                 <div className="text-lg tracking-widest text-primary">SCENARIO ENGINE</div>
-                <div className="text-[10px] text-muted-foreground">Monte Carlo paths drift-anchored to ORACLE 100-formula behavioral signal. Add tickers from search or any panel — live alerts fire across all tabs. Ask Oracle "add NVDA to my bag" or "simulate AAPL" and it will do it for you.</div>
+                <div className="text-[10px] text-muted-foreground">Seeded Monte Carlo paths use historical daily log returns; Oracle scores are uncalibrated heuristics. Add tickers from search or any panel — live alerts fire across all tabs. Ask Oracle "add NVDA to my bag" or "simulate AAPL" and it will do it for you.</div>
               </div>
               {activeSymbol ? (
                 <StockSimulation symbol={activeSymbol} onAsk={askOracle} />
@@ -298,7 +299,7 @@ function Index() {
 
       <footer className="border-t border-border bg-card/80 px-4 py-2 font-mono text-[10px] tracking-widest text-muted-foreground flex justify-between">
         <span>ANOMALY ∞ · RECURSIVE FINANCIAL INTELLIGENCE</span>
-        <span>NASDAQ / YAHOO FEED · DELAYED ≤15M · EDUCATIONAL USE ONLY</span>
+        <span>NASDAQ / YAHOO FEED · DELAY MAY VARY · EDUCATIONAL USE ONLY</span>
       </footer>
 
       <WatchAlerts onPick={(s) => setActiveSymbol(s)} />
