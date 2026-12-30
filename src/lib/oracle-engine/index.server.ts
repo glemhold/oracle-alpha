@@ -1,5 +1,4 @@
 
-
 export async function runOracleQuery(query: string) {
   const started = performance.now();
 
@@ -38,6 +37,27 @@ export async function runOracleQuery(query: string) {
         ui_action: null,
         ui_actions: [],
         engine: "deterministic-research",
+        execution_ms: Math.round(performance.now() - started),
+      };
+    }
+
+    const shouldRunForecast =
+      research.intent === "price_forecast" ||
+      (research.intent === "time_forecast" &&
+        research.symbols.length > 0);
+
+    if (shouldRunForecast) {
+      const { runForecastDispatch } = await import(
+        "./forecast-dispatch"
+      );
+
+      const text = await runForecastDispatch(query);
+
+      return {
+        text,
+        ui_action: null,
+        ui_actions: [],
+        engine: "deterministic-forecast",
         execution_ms: Math.round(performance.now() - started),
       };
     }
